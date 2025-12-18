@@ -2,18 +2,37 @@ server:
   port: 8080
 
 spring:
-  # H2 Database (개발/테스트용)
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:h2}
+  
+  # Kafka Configuration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+
+# CORS Configuration
+cors:
+  allowed-origins: http://localhost:5173
+
+---
+# H2 Profile (개발/테스트용)
+spring:
+  config:
+    activate:
+      on-profile: h2
   datasource:
     url: jdbc:h2:mem:loandb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
     username: sa
     password:
     driver-class-name: org.h2.Driver
-  
   h2:
     console:
       enabled: true
       path: /h2-console
-  
   jpa:
     hibernate:
       ddl-auto: create-drop
@@ -23,24 +42,22 @@ spring:
         format_sql: true
     database-platform: org.hibernate.dialect.H2Dialect
 
-# CORS Configuration
-cors:
-  allowed-origins: http://localhost:5173
-
 ---
-# PostgreSQL Profile (운영용)
+# PostgreSQL Profile (Docker/운영용)
 spring:
   config:
     activate:
       on-profile: postgres
   datasource:
-    url: jdbc:postgresql://localhost:5432/loan_system
-    username: postgres
-    password: postgres
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:loan_system}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
       ddl-auto: update
+    show-sql: true
     properties:
       hibernate:
+        format_sql: true
         dialect: org.hibernate.dialect.PostgreSQLDialect

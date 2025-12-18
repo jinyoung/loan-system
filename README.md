@@ -1,6 +1,7 @@
 # 대출 관리 시스템 (Loan Management System)
 
 대출 요청부터 추심까지의 전체 워크플로우를 처리하는 대출 관리 시스템입니다.
+Kafka를 통한 이벤트 기반 아키텍처와 Debezium CDC를 지원합니다.
 
 ## 기술 스택
 
@@ -8,7 +9,8 @@
 - Java 17
 - Spring Boot 3.2
 - Spring Data JPA
-- PostgreSQL
+- Spring Kafka
+- PostgreSQL / H2
 
 ### Frontend
 - React 18
@@ -18,6 +20,43 @@
 - React Router
 - Axios
 
+### Infrastructure
+- Docker & Docker Compose
+- Apache Kafka
+- Zookeeper
+- Debezium (CDC)
+- Kafka Connect
+
+## 아키텍처
+
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│   Frontend  │────▶│   Backend   │────▶│  PostgreSQL │
+│   (React)   │     │(Spring Boot)│     │             │
+└─────────────┘     └──────┬──────┘     └──────┬──────┘
+                           │                    │
+                           ▼                    ▼
+                    ┌─────────────┐     ┌─────────────┐
+                    │    Kafka    │◀────│  Debezium   │
+                    │             │     │(CDC Connect)│
+                    └─────────────┘     └─────────────┘
+```
+
+## 이벤트 타입
+
+| 이벤트 | 토픽 | 설명 |
+|--------|------|------|
+| LOAN_APPLIED | loan.events.loan_applied | 대출 신청됨 |
+| LOAN_RECEIVED | loan.events.loan_received | 대출 접수됨 |
+| LOAN_APPROVED | loan.events.loan_approved | 대출 승인됨 |
+| LOAN_REJECTED | loan.events.loan_rejected | 대출 반려됨 |
+| LOAN_EXECUTED | loan.events.loan_executed | 대출 실행됨 |
+| LOAN_OVERDUE | loan.events.loan_overdue | 대출 연체됨 |
+| GRACE_REQUESTED | loan.events.grace_requested | 유예 요청됨 |
+| GRACE_APPROVED | loan.events.grace_approved | 유예 승인됨 |
+| LOAN_COLLECTED | loan.events.loan_collected | 추심 등록됨 |
+| LOAN_COMPLETED | loan.events.loan_completed | 대출 완료됨 |
+
 ## 프로젝트 구조
 
 ```
@@ -25,140 +64,146 @@ loan-system/
 ├── backend/                    # Spring Boot 백엔드
 │   ├── src/main/java/com/loan/
 │   │   ├── LoanApplication.java
-│   │   ├── config/            # 설정 (CORS 등)
+│   │   ├── config/            # Kafka, CORS 설정
 │   │   ├── controller/        # REST API 컨트롤러
 │   │   ├── service/           # 비즈니스 로직
 │   │   ├── repository/        # JPA Repository
 │   │   ├── entity/            # JPA Entity
+│   │   ├── event/             # Kafka 이벤트 발행
 │   │   └── dto/               # DTO 클래스
 │   └── src/main/resources/
-│       ├── application.yml    # 설정 파일
-│       └── schema.sql         # DB 스키마
+│       └── application.yml    # 설정 파일
 │
-└── frontend/                   # React 프론트엔드
-    ├── src/
-    │   ├── App.tsx
-    │   ├── pages/             # 페이지 컴포넌트
-    │   ├── components/        # 공통 컴포넌트
-    │   ├── services/          # API 서비스
-    │   └── types/             # TypeScript 타입
-    ├── package.json
-    └── tailwind.config.js
+├── frontend/                   # React 프론트엔드
+│   ├── src/
+│   │   ├── pages/             # 페이지 컴포넌트
+│   │   ├── components/        # 공통 컴포넌트
+│   │   ├── services/          # API 서비스
+│   │   └── types/             # TypeScript 타입
+│   └── package.json
+│
+├── docker/                     # Docker 관련 설정
+│   ├── postgres/
+│   │   └── init.sql           # DB 초기화 스크립트
+│   └── connectors/
+│       ├── postgres-connector.json   # Debezium CDC 커넥터
+│       └── outbox-connector.json     # Outbox 패턴 커넥터
+│
+├── scripts/
+│   ├── start-infrastructure.sh      # 인프라 시작 스크립트
+│   └── setup-connectors.sh          # Kafka Connect 설정 스크립트
+│
+├── docker-compose.yml          # Docker Compose 설정
+└── README.md
 ```
 
-## 대출 프로세스 워크플로우
+## 빠른 시작
 
-```
-신청 → 접수 → 승인/반려 → 실행 → 서류관리 → 연체확인 → 유예요청/추심 → 완료
-```
+### 1. 인프라 시작 (Docker Compose)
 
-### 상태 (Status)
-- `APPLIED`: 신청
-- `RECEIVED`: 접수
-- `APPROVED`: 승인
-- `REJECTED`: 반려
-- `EXECUTED`: 실행
-- `OVERDUE`: 연체
-- `GRACE_REQUESTED`: 유예요청
-- `GRACE_APPROVED`: 유예승인
-- `COLLECTED`: 추심
-- `COMPLETED`: 완료
+```bash
+# 스크립트에 실행 권한 부여
+chmod +x scripts/*.sh
 
-## 화면 구성
+# 인프라 시작 (PostgreSQL, Kafka, Zookeeper, Kafka Connect, Kafka UI)
+./scripts/start-infrastructure.sh
 
-| 화면 | 경로 | 설명 |
-|------|------|------|
-| 대시보드 | `/dashboard` | 전체 현황 요약 |
-| 대출신청 | `/application` | 고객 대출 신청 |
-| 접수 | `/reception` | 신청 건 접수 처리 |
-| 대출승인 | `/approval` | 승인/반려 처리 |
-| 대출실행 | `/execution` | 승인된 대출 실행 |
-| 반려알림 | `/rejection` | 반려 건 목록 |
-| 서류관리 | `/documents` | 대출 서류 관리 |
-| 연체확인 | `/overdue` | 연체 현황 관리 |
-| 유예요청처리 | `/grace` | 유예 요청 검토 |
-| 추심 | `/collection` | 추심 대상 관리 |
-
-## 설치 및 실행
-
-### 사전 요구사항
-- Java 17+
-- Node.js 18+
-- PostgreSQL 15+
-
-### 데이터베이스 설정
-
-1. PostgreSQL에서 데이터베이스 생성:
-```sql
-CREATE DATABASE loan_system;
+# Debezium 커넥터 등록
+./scripts/setup-connectors.sh
 ```
 
-2. `backend/src/main/resources/application.yml`에서 데이터베이스 연결 정보 수정:
-```yaml
-spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/loan_system
-    username: postgres
-    password: postgres
-```
-
-### Backend 실행
+### 2. 백엔드 실행
 
 ```bash
 cd backend
 
-# Maven Wrapper 사용
-./mvnw spring-boot:run
+# PostgreSQL 프로파일로 실행 (Docker의 PostgreSQL 사용)
+SPRING_PROFILES_ACTIVE=postgres ./mvnw spring-boot:run
 
-# 또는 Maven 직접 사용
-mvn spring-boot:run
+# 또는 H2 프로파일로 실행 (인메모리 DB)
+./mvnw spring-boot:run
 ```
 
-백엔드 서버: http://localhost:8080
-
-### Frontend 실행
+### 3. 프론트엔드 실행
 
 ```bash
 cd frontend
-
-# 의존성 설치
 npm install
-
-# 개발 서버 실행
 npm run dev
 ```
 
-프론트엔드 서버: http://localhost:5173
+### 접속 URL
+
+| 서비스 | URL |
+|--------|-----|
+| Frontend | http://localhost:5173 |
+| Backend API | http://localhost:8080 |
+| Kafka UI | http://localhost:8090 |
+| H2 Console | http://localhost:8080/h2-console |
+| Kafka Connect | http://localhost:8083 |
+
+## Docker 서비스
+
+```bash
+# 모든 서비스 시작
+docker-compose up -d
+
+# 로그 확인
+docker-compose logs -f
+
+# 특정 서비스 로그
+docker-compose logs -f kafka
+
+# 서비스 중지
+docker-compose down
+
+# 볼륨 포함 삭제
+docker-compose down -v
+```
+
+## Kafka 토픽 확인
+
+```bash
+# Kafka 컨테이너 접속
+docker exec -it loan-kafka bash
+
+# 토픽 목록 확인
+kafka-topics --bootstrap-server localhost:9092 --list
+
+# 토픽 메시지 소비
+kafka-console-consumer --bootstrap-server localhost:9092 \
+  --topic loan.events.loan_applied --from-beginning
+```
 
 ## API 엔드포인트
 
 ### 대출 API (`/api/loans`)
 
-| Method | Endpoint | 설명 |
-|--------|----------|------|
-| POST | `/apply` | 대출 신청 |
-| POST | `/{id}/receive` | 접수 처리 |
-| POST | `/{id}/approve` | 승인 처리 |
-| POST | `/{id}/reject` | 반려 처리 |
-| POST | `/{id}/execute` | 실행 처리 |
-| POST | `/{id}/overdue` | 연체 등록 |
-| POST | `/{id}/grace/request` | 유예 요청 |
-| POST | `/{id}/grace/approve` | 유예 승인 |
-| POST | `/{id}/grace/reject` | 유예 거절 |
-| POST | `/{id}/collect` | 추심 등록 |
-| POST | `/{id}/complete` | 완료 처리 |
-| GET | `/` | 전체 목록 |
-| GET | `/{id}` | 상세 조회 |
-| GET | `/status/{status}` | 상태별 조회 |
-| GET | `/stats` | 통계 조회 |
+| Method | Endpoint | 설명 | 이벤트 |
+|--------|----------|------|--------|
+| POST | `/apply` | 대출 신청 | LOAN_APPLIED |
+| POST | `/{id}/receive` | 접수 처리 | LOAN_RECEIVED |
+| POST | `/{id}/approve` | 승인 처리 | LOAN_APPROVED |
+| POST | `/{id}/reject` | 반려 처리 | LOAN_REJECTED |
+| POST | `/{id}/execute` | 실행 처리 | LOAN_EXECUTED |
+| POST | `/{id}/overdue` | 연체 등록 | LOAN_OVERDUE |
+| POST | `/{id}/grace/request` | 유예 요청 | GRACE_REQUESTED |
+| POST | `/{id}/grace/approve` | 유예 승인 | GRACE_APPROVED |
+| POST | `/{id}/collect` | 추심 등록 | LOAN_COLLECTED |
+| POST | `/{id}/complete` | 완료 처리 | LOAN_COMPLETED |
 
-### 워크플로우 API (`/api/workflow`)
+## 환경 변수
 
-| Method | Endpoint | 설명 |
-|--------|----------|------|
-| GET | `/loan/{loanId}` | 처리 이력 조회 |
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| SPRING_PROFILES_ACTIVE | h2 | 활성 프로파일 (h2/postgres) |
+| DB_HOST | localhost | PostgreSQL 호스트 |
+| DB_PORT | 5432 | PostgreSQL 포트 |
+| DB_NAME | loan_system | 데이터베이스 이름 |
+| DB_USER | postgres | 데이터베이스 사용자 |
+| DB_PASSWORD | postgres | 데이터베이스 비밀번호 |
+| KAFKA_BOOTSTRAP_SERVERS | localhost:9092 | Kafka 브로커 주소 |
 
 ## 라이선스
 
 MIT License
-

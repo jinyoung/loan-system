@@ -2,8 +2,11 @@ package com.loan.service;
 
 import com.loan.dto.*;
 import com.loan.entity.*;
+import com.loan.event.LoanEventPublisher;
+import com.loan.event.LoanEventType;
 import com.loan.repository.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,11 +17,13 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 @Transactional
+@Slf4j
 public class LoanService {
     
     private final LoanRepository loanRepository;
     private final CustomerRepository customerRepository;
     private final WorkflowHistoryRepository workflowHistoryRepository;
+    private final LoanEventPublisher eventPublisher;
     
     // 대출 신청
     public LoanResponseDto applyLoan(LoanRequestDto request) {
@@ -53,6 +58,9 @@ public class LoanService {
         // 워크플로우 이력 저장
         saveWorkflowHistory(loan, "대출신청", "신청", request.getHandler(), request.getMemo());
         
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_APPLIED, request.getHandler(), request.getMemo());
+        
         return LoanResponseDto.fromEntity(loan);
     }
     
@@ -63,6 +71,9 @@ public class LoanService {
         loan = loanRepository.save(loan);
         
         saveWorkflowHistory(loan, "접수", "접수처리", request.getHandler(), request.getMemo());
+        
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_RECEIVED, request.getHandler(), request.getMemo());
         
         return LoanResponseDto.fromEntity(loan);
     }
@@ -76,6 +87,9 @@ public class LoanService {
         
         saveWorkflowHistory(loan, "대출승인", "승인", request.getHandler(), request.getMemo());
         
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_APPROVED, request.getHandler(), request.getMemo());
+        
         return LoanResponseDto.fromEntity(loan);
     }
     
@@ -87,6 +101,9 @@ public class LoanService {
         loan = loanRepository.save(loan);
         
         saveWorkflowHistory(loan, "대출승인", "반려", request.getHandler(), request.getRejectionReason());
+        
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_REJECTED, request.getHandler(), request.getRejectionReason());
         
         return LoanResponseDto.fromEntity(loan);
     }
@@ -101,6 +118,9 @@ public class LoanService {
         
         saveWorkflowHistory(loan, "대출실행", "실행", request.getHandler(), request.getMemo());
         
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_EXECUTED, request.getHandler(), request.getMemo());
+        
         return LoanResponseDto.fromEntity(loan);
     }
     
@@ -112,6 +132,9 @@ public class LoanService {
         loan = loanRepository.save(loan);
         
         saveWorkflowHistory(loan, "연체확인", "연체등록", handler, memo);
+        
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_OVERDUE, handler, memo);
         
         return LoanResponseDto.fromEntity(loan);
     }
@@ -126,6 +149,9 @@ public class LoanService {
         
         saveWorkflowHistory(loan, "유예요청", "요청", request.getHandler(), request.getGraceReason());
         
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.GRACE_REQUESTED, request.getHandler(), request.getGraceReason());
+        
         return LoanResponseDto.fromEntity(loan);
     }
     
@@ -136,6 +162,9 @@ public class LoanService {
         loan = loanRepository.save(loan);
         
         saveWorkflowHistory(loan, "유예요청처리", "승인", request.getHandler(), request.getMemo());
+        
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.GRACE_APPROVED, request.getHandler(), request.getMemo());
         
         return LoanResponseDto.fromEntity(loan);
     }
@@ -149,6 +178,9 @@ public class LoanService {
         
         saveWorkflowHistory(loan, "유예요청처리", "거절", request.getHandler(), request.getMemo());
         
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.GRACE_REJECTED, request.getHandler(), request.getMemo());
+        
         return LoanResponseDto.fromEntity(loan);
     }
     
@@ -160,6 +192,9 @@ public class LoanService {
         
         saveWorkflowHistory(loan, "추심", "추심등록", request.getHandler(), request.getMemo());
         
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_COLLECTED, request.getHandler(), request.getMemo());
+        
         return LoanResponseDto.fromEntity(loan);
     }
     
@@ -170,6 +205,9 @@ public class LoanService {
         loan = loanRepository.save(loan);
         
         saveWorkflowHistory(loan, "추심", "완료", request.getHandler(), request.getMemo());
+        
+        // 이벤트 발행
+        publishEvent(loan, LoanEventType.LOAN_COMPLETED, request.getHandler(), request.getMemo());
         
         return LoanResponseDto.fromEntity(loan);
     }
@@ -247,8 +285,17 @@ public class LoanService {
         workflowHistoryRepository.save(history);
     }
     
+    private void publishEvent(Loan loan, LoanEventType eventType, String handler, String memo) {
+        try {
+            eventPublisher.publishLoanEvent(loan, eventType, handler, memo);
+            log.info("Event published: {} for loan {}", eventType, loan.getId());
+        } catch (Exception e) {
+            log.error("Failed to publish event: {} for loan {}", eventType, loan.getId(), e);
+            // 이벤트 발행 실패해도 메인 트랜잭션은 계속 진행 (Outbox 테이블에는 저장됨)
+        }
+    }
+    
     private String generateConsultationNumber() {
         return "CNS" + System.currentTimeMillis();
     }
 }
-
