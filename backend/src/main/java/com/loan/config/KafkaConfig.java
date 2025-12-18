@@ -17,6 +17,8 @@ import java.util.Map;
 @Configuration
 public class KafkaConfig {
     
+    public static final String LOAN_EVENTS_TOPIC = "loan.events";
+    
     @Value("${spring.kafka.bootstrap-servers:localhost:9092}")
     private String bootstrapServers;
     
@@ -37,85 +39,12 @@ public class KafkaConfig {
         return new KafkaTemplate<>(producerFactory());
     }
     
-    // 토픽 자동 생성
+    // 단일 토픽 생성 - 모든 대출 이벤트가 이 토픽으로 발행됨
     @Bean
-    public NewTopic loanAppliedTopic() {
-        return TopicBuilder.name("loan.events.loan_applied")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic loanReceivedTopic() {
-        return TopicBuilder.name("loan.events.loan_received")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic loanApprovedTopic() {
-        return TopicBuilder.name("loan.events.loan_approved")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic loanRejectedTopic() {
-        return TopicBuilder.name("loan.events.loan_rejected")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic loanExecutedTopic() {
-        return TopicBuilder.name("loan.events.loan_executed")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic loanOverdueTopic() {
-        return TopicBuilder.name("loan.events.loan_overdue")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic graceRequestedTopic() {
-        return TopicBuilder.name("loan.events.grace_requested")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic graceApprovedTopic() {
-        return TopicBuilder.name("loan.events.grace_approved")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic loanCollectedTopic() {
-        return TopicBuilder.name("loan.events.loan_collected")
-                .partitions(3)
-                .replicas(1)
-                .build();
-    }
-    
-    @Bean
-    public NewTopic loanCompletedTopic() {
-        return TopicBuilder.name("loan.events.loan_completed")
+    public NewTopic loanEventsTopic() {
+        return TopicBuilder.name(LOAN_EVENTS_TOPIC)
                 .partitions(3)
                 .replicas(1)
                 .build();
     }
 }
-

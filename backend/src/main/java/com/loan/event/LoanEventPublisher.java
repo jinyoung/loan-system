@@ -2,15 +2,19 @@ package com.loan.event;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.loan.config.KafkaConfig;
 import com.loan.entity.Loan;
 import com.loan.entity.LoanEvent;
 import com.loan.repository.LoanEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.internals.RecordHeader;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
@@ -25,14 +29,14 @@ public class LoanEventPublisher {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
     
-    private static final String TOPIC_PREFIX = "loan.events.";
-    
     /**
      * 대출 이벤트를 Outbox 테이블에 저장하고 Kafka로 발행
+     * 모든 이벤트는 단일 토픽(loan.events)으로 발행되며,
+     * 이벤트 타입은 Kafka 헤더와 JSON 페이로드에 포함됨
      */
     @Transactional
     public void publishLoanEvent(Loan loan, LoanEventType eventType, String handler, String memo) {
-        Map<String, Object> payload = buildPayload(loan, handler, memo);
+        Map<String, Object> payload = buildPayload(loan, eventType, handler, memo);
         
         // Outbox 패턴: 이벤트를 DB에 먼저 저장 (트랜잭션 보장)
         LoanEvent event = LoanEvent.builder()
@@ -47,15 +51,34 @@ public class LoanEventPublisher {
         loanEventRepository.save(event);
         log.info("Loan event saved to outbox: {} for loan {}", eventType.name(), loan.getId());
         
-        // Kafka로 직접 발행 (선택적 - Debezium이 자동으로 처리할 수도 있음)
+        // Kafka로 발행 (단일 토픽, 헤더에 이벤트 타입 포함)
         try {
-            String topic = TOPIC_PREFIX + eventType.name().toLowerCase();
             String message = objectMapper.writeValueAsString(payload);
             
-            kafkaTemplate.send(topic, loan.getId().toString(), message)
+            // ProducerRecord를 사용하여 헤더 추가
+            ProducerRecord<String, String> record = new ProducerRecord<>(
+                    KafkaConfig.LOAN_EVENTS_TOPIC,
+                    null,  // partition
+                    loan.getId().toString(),  // key
+                    message  // value
+            );
+            
+            // 헤더 추가
+            record.headers()
+                    .add(new RecordHeader("eventType", eventType.name().getBytes(StandardCharsets.UTF_8)))
+                    .add(new RecordHeader("eventId", event.getEventId().toString().getBytes(StandardCharsets.UTF_8)))
+                    .add(new RecordHeader("aggregateType", "loan".getBytes(StandardCharsets.UTF_8)))
+                    .add(new RecordHeader("aggregateId", loan.getId().toString().getBytes(StandardCharsets.UTF_8)))
+                    .add(new RecordHeader("timestamp", LocalDateTime.now().toString().getBytes(StandardCharsets.UTF_8)));
+            
+            kafkaTemplate.send(record)
                     .whenComplete((result, ex) -> {
                         if (ex == null) {
-                            log.info("Event published to Kafka: topic={}, key={}", topic, loan.getId());
+                            log.info("Event published to Kafka: topic={}, key={}, eventType={}, offset={}", 
+                                    KafkaConfig.LOAN_EVENTS_TOPIC, 
+                                    loan.getId(),
+                                    eventType.name(),
+                                    result.getRecordMetadata().offset());
                             markEventAsPublished(event.getId());
                         } else {
                             log.error("Failed to publish event to Kafka: {}", ex.getMessage());
@@ -67,10 +90,16 @@ public class LoanEventPublisher {
     }
     
     /**
-     * 이벤트 페이로드 생성
+     * 이벤트 페이로드 생성 - 이벤트 타입이 JSON에 포함됨
      */
-    private Map<String, Object> buildPayload(Loan loan, String handler, String memo) {
+    private Map<String, Object> buildPayload(Loan loan, LoanEventType eventType, String handler, String memo) {
         Map<String, Object> payload = new HashMap<>();
+        
+        // 이벤트 메타 정보
+        payload.put("eventType", eventType.name());
+        payload.put("eventTypeDescription", eventType.getDescription());
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("timestamp", LocalDateTime.now().toString());
         
         // 대출 기본 정보
         payload.put("loanId", loan.getId());
@@ -108,7 +137,6 @@ public class LoanEventPublisher {
         // 처리 정보
         payload.put("handler", handler);
         payload.put("memo", memo);
-        payload.put("timestamp", LocalDateTime.now().toString());
         
         return payload;
     }
@@ -121,4 +149,3 @@ public class LoanEventPublisher {
         loanEventRepository.markAsPublished(eventId);
     }
 }
-
