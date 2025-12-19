@@ -32,7 +32,7 @@ public class LoanEventPublisher {
     /**
      * 대출 이벤트를 Outbox 테이블에 저장하고 Kafka로 발행
      * 모든 이벤트는 단일 토픽(loan.events)으로 발행되며,
-     * 이벤트 타입은 Kafka 헤더와 JSON 페이로드에 포함됨
+     * 이벤트 타입은 Kafka 헤더(type)와 JSON 페이로드(type)에 포함됨
      */
     @Transactional
     public void publishLoanEvent(Loan loan, LoanEventType eventType, String handler, String memo) {
@@ -63,9 +63,9 @@ public class LoanEventPublisher {
                     message  // value
             );
             
-            // 헤더 추가
+            // 헤더 추가 (type으로 변경)
             record.headers()
-                    .add(new RecordHeader("eventType", eventType.name().getBytes(StandardCharsets.UTF_8)))
+                    .add(new RecordHeader("type", eventType.name().getBytes(StandardCharsets.UTF_8)))
                     .add(new RecordHeader("eventId", event.getEventId().toString().getBytes(StandardCharsets.UTF_8)))
                     .add(new RecordHeader("aggregateType", "loan".getBytes(StandardCharsets.UTF_8)))
                     .add(new RecordHeader("aggregateId", loan.getId().toString().getBytes(StandardCharsets.UTF_8)))
@@ -74,7 +74,7 @@ public class LoanEventPublisher {
             kafkaTemplate.send(record)
                     .whenComplete((result, ex) -> {
                         if (ex == null) {
-                            log.info("Event published to Kafka: topic={}, key={}, eventType={}, offset={}", 
+                            log.info("Event published to Kafka: topic={}, key={}, type={}, offset={}", 
                                     KafkaConfig.LOAN_EVENTS_TOPIC, 
                                     loan.getId(),
                                     eventType.name(),
@@ -90,14 +90,14 @@ public class LoanEventPublisher {
     }
     
     /**
-     * 이벤트 페이로드 생성 - 이벤트 타입이 JSON에 포함됨
+     * 이벤트 페이로드 생성 - 이벤트 타입이 JSON에 "type"으로 포함됨
      */
     private Map<String, Object> buildPayload(Loan loan, LoanEventType eventType, String handler, String memo) {
         Map<String, Object> payload = new HashMap<>();
         
-        // 이벤트 메타 정보
-        payload.put("eventType", eventType.name());
-        payload.put("eventTypeDescription", eventType.getDescription());
+        // 이벤트 메타 정보 (type으로 변경)
+        payload.put("type", eventType.name());
+        payload.put("typeDescription", eventType.getDescription());
         payload.put("eventId", UUID.randomUUID().toString());
         payload.put("timestamp", LocalDateTime.now().toString());
         

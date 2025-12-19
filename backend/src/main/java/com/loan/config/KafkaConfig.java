@@ -17,7 +17,7 @@ import java.util.Map;
 @Configuration
 public class KafkaConfig {
     
-    public static final String LOAN_EVENTS_TOPIC = "loan.events";
+    public static final String LOAN_EVENTS_TOPIC = "bpm-topic";
     
     @Value("${spring.kafka.bootstrap-servers:localhost:9092}")
     private String bootstrapServers;
